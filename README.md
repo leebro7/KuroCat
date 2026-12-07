@@ -276,7 +276,7 @@ irm https://kurocat.org/install.ps1 | iex
 
 - 基于 Ubuntu 22.04 基线构建，需要 **`glibc >= 2.34`**（适用 Ubuntu 22.04+ / Debian 12+ / 银河麒麟 V11+；银河麒麟 V10 SP1 请下载上方专用 `.deb` 包）。
 - `.deb` 包依赖 `libwebkit2gtk-4.1-0` 与 `libayatana-appindicator3-1`；无管理员权限可直接运行 `.AppImage`。
-- 原生动态加载 X11 `XRecord`（免 root 捕获全局键鼠）；**Wayland 桌面**（如 Ubuntu 24.04/26.04 GNOME）默认隔离其他窗口输入，可直接点击提示条 / 托盘菜单的「Wayland 全局键鼠授权」，在弹出的系统密码框里确认后**立即生效**（无需注销）：KuroCat 通过 `pkexec` 把当前用户加入 `input` 组并为现有输入节点授予 ACL，约 5 秒内自动切换只读 `evdev` 通道实现全桌面全局键鼠与触控板同步（锁屏自动静默）；也可手动执行 `sudo usermod -aG input "$USER"` 后注销重登。
+- 原生动态加载 X11 `XRecord`（免 root 捕获全局键鼠）；**Wayland 桌面**（如 Ubuntu 24.04/26.04 GNOME）默认隔离其他窗口输入，可直接点击提示条 / 托盘菜单的「Wayland 全局键鼠授权」，在弹出的系统密码框里确认后**立即生效**（无需注销）：KuroCat 通过 `pkexec` 把当前用户加入 `input` 组并为现有输入节点授予 ACL，约 5 秒内自动切换只读 `evdev` 通道实现全桌面全局键鼠与触控板同步（锁屏自动静默）；授权需要系统安装 `pkexec`、`usermod` 和 `setfacl`，仅在确认键盘可读后显示成功；缺少工具或取消授权时可复制手动命令 `sudo usermod -aG input "$USER"`，执行后注销重登。当前会话的 ACL 仅覆盖现有设备，新插入设备在注销重登后使用 `input` 组权限。
 - **Linux 手柄检测只认真正的手柄**：`keyd`、`mouce` 等虚拟鼠标会被内核同时暴露为 `/dev/input/jsN`，旧版把它们当手柄读取，导致普通鼠标移动被误判为摇杆输入、宠物一直抱着手柄而不显示键盘；现在打开节点前会检查 `BTN_GAMEPAD` / `BTN_JOYSTICK` 能力位。
 
 </details>

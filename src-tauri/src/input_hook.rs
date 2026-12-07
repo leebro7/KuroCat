@@ -6673,11 +6673,11 @@ pub(crate) fn is_safe_user_name(name: &str) -> bool {
 pub(crate) fn build_input_grant_script(user: &str, uid: &str) -> String {
     format!(
         "set -e\n\
-         usermod -aG input '{user}'\n\
+         usermod -aG input -- '{user}'\n\
          if command -v setfacl >/dev/null 2>&1; then\n\
          \x20 for d in /dev/input/event*; do\n\
          \x20   [ -e \"$d\" ] || continue\n\
-         \x20   setfacl -m u:{uid}:rw \"$d\" || true\n\
+         \x20   setfacl -m u:{uid}:r \"$d\" || true\n\
          \x20 done\n\
          fi\n\
          exit 0\n"
@@ -6915,26 +6915,26 @@ pub mod linux_hook {
     ///
     /// Elevates once through `pkexec` (polkit agent dialog) and runs the returned script as root:
     /// 1. `usermod -aG input <user>` — persistent across re-login / hot-plug.
-    /// 2. `setfacl -m u:<uid>:rw` on the currently present event nodes — takes effect in the
+    /// 2. `setfacl -m u:<uid>:r` on the currently present event nodes — takes effect in the
     ///    *current* session, because the Wayland XRecord loop re-probes evdev every 5s and
     ///    hot-switches without restarting KuroCat.
     ///
-    /// Returns `Ok(())` when both steps ran (ACL step is best-effort when `setfacl` is absent)
+    /// Returns `Ok(())` only after a keyboard can actually be opened read-only
     /// and `Err(message)` when the user cancelled the polkit dialog or the tools are missing.
     pub fn grant_input_access() -> Result<(), String> {
-        let user = std::env::var("USER")
+        if has_readable_evdev_keyboard() {
+            WAYLAND_NEEDS_INPUT_GROUP.store(false, Ordering::Relaxed);
+            return Ok(());
+        }
+        // Resolve both values from the process identity, never from the USER environment variable.
+        let user = std::process::Command::new("id")
+            .arg("-un")
+            .output()
             .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
             .filter(|v| is_safe_user_name(v))
-            .or_else(|| {
-                std::process::Command::new("id")
-                    .arg("-un")
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .and_then(|o| String::from_utf8(o.stdout).ok())
-                    .map(|s| s.trim().to_string())
-                    .filter(|v| is_safe_user_name(&v))
-            })
             .ok_or_else(|| "cannot resolve current user name".to_string())?;
         let uid = std::process::Command::new("id")
             .arg("-u")
@@ -6947,7 +6947,7 @@ pub mod linux_hook {
             .ok_or_else(|| "cannot resolve current uid".to_string())?;
         let script = build_input_grant_script(&user, &uid);
 
-        for tool in ["pkexec", "sh", "usermod"] {
+        for tool in ["pkexec", "sh", "usermod", "setfacl"] {
             if !command_exists(tool) {
                 return Err(format!("{tool} not found"));
             }
@@ -6960,6 +6960,9 @@ pub mod linux_hook {
             .status()
             .map_err(|e| format!("pkexec failed to start: {e}"))?;
         if status.success() {
+            if !has_readable_evdev_keyboard() {
+                return Err("authorization completed, but no keyboard is readable; re-login may be required".to_string());
+            }
             WAYLAND_NEEDS_INPUT_GROUP.store(false, Ordering::Relaxed);
             return Ok(());
         }
@@ -8709,8 +8712,8 @@ mod tests {
         assert!(!is_safe_user_name(&"a".repeat(33)));
 
         let script = build_input_grant_script("leebro", "1000");
-        assert!(script.contains("usermod -aG input 'leebro'"));
-        assert!(script.contains("setfacl -m u:1000:rw \"$d\" || true"));
+        assert!(script.contains("usermod -aG input -- 'leebro'"));
+        assert!(script.contains("setfacl -m u:1000:r \"$d\" || true"));
         assert!(script.trim_end().ends_with("exit 0"));
         assert!(script.starts_with("set -e\n"));
     }
@@ -8734,6 +8737,7 @@ mod tests {
         assert_eq!(linux_evdev_to_vk(88), Some(0x7B)); // F12
         assert_eq!(linux_evdev_to_vk(0), None);
         // Keys that previously never lit up on Linux (Wayland evdev + X11 XRecord share this table).
+        assert_eq!(linux_evdev_to_vk(101), Some(0x0D)); // Line Feed
         assert_eq!(linux_evdev_to_vk(86), Some(0xDC)); // KEY_102ND (ISO backslash)
         assert_eq!(linux_evdev_to_vk(113), Some(0xAD)); // Mute
         assert_eq!(linux_evdev_to_vk(114), Some(0xAE)); // Volume Down
