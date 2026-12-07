@@ -2572,6 +2572,16 @@ fn parse_sysfs_hex_u16(raw: &str) -> Option<u16> {
     u16::from_str_radix(trimmed, 16).ok()
 }
 
+/// Parses `/sys/class/input/jsN/device/capabilities/key` and returns `true` only when the device
+/// declares real gamepad / joystick buttons: `BTN_GAMEPAD` (316..=323) or `BTN_JOYSTICK`
+/// (544..=559). Virtual pointer devices never declare those.
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn sysfs_key_cap_has_gamepad_buttons(raw: &str, bits_per_long: usize) -> bool {
+    (316..=323)
+        .chain(544..=559)
+        .any(|code| crate::input_hook::sysfs_cap_has_bit(raw, code, bits_per_long))
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn looks_like_cad_spacemouse_name(raw_name: &str) -> bool {
     let lower = raw_name.trim().to_ascii_lowercase();
@@ -2605,6 +2615,20 @@ mod linux_impl {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use tauri::{AppHandle, Emitter};
+
+    /// `true` only for nodes whose kernel key capabilities include real gamepad / joystick buttons
+    /// (`BTN_GAMEPAD` 316..=323 or `BTN_JOYSTICK` 544..=559). Virtual mice that the kernel also
+    /// exposes as `/dev/input/jsN` (keyd virtual pointer, mouce fake mouse, …) only carry
+    /// `BTN_LEFT/RIGHT/…` and must never be opened, otherwise ordinary mouse movement is
+    /// mistaken for stick input and the pet permanently holds a gamepad instead of a keyboard.
+    fn linux_js_is_real_gamepad(idx: usize) -> bool {
+        let caps = std::fs::read_to_string(format!(
+            "/sys/class/input/js{}/device/capabilities/key",
+            idx
+        ))
+        .unwrap_or_default();
+        crate::gamepad::sysfs_key_cap_has_gamepad_buttons(&caps, usize::BITS as usize)
+    }
 
     fn linux_js_is_cad_spacemouse(idx: usize) -> bool {
         let base = format!("/sys/class/input/js{}/device", idx);
@@ -2651,6 +2675,9 @@ mod linux_impl {
                 last_scan = Instant::now();
                 for idx in 0..4 {
                     if linux_js_is_cad_spacemouse(idx) {
+                        continue;
+                    }
+                    if !linux_js_is_real_gamepad(idx) {
                         continue;
                     }
                     let path = format!("/dev/input/js{}", idx);
@@ -3766,6 +3793,22 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn linux_gamepad_filter_rejects_virtual_pointer_joysticks() {
+        // "keyd virtual pointer" / "mouce-library-fake-mouse" on Ubuntu 26.04: mouse buttons only.
+        assert!(!crate::gamepad::sysfs_key_cap_has_gamepad_buttons("ff0000 0 0 0 0", 64));
+        assert!(!crate::gamepad::sysfs_key_cap_has_gamepad_buttons("70000 0 0 0 0", 64));
+        assert!(!crate::gamepad::sysfs_key_cap_has_gamepad_buttons("", 64));
+        // sysfs prints the MOST-significant word first, so the low word comes last.
+        // Xbox-compatible pad: BTN_JOYSTICK(544)..BTN_THUMB(559) sit in word 8, bits 32..47.
+        assert!(crate::gamepad::sysfs_key_cap_has_gamepad_buttons("ffff00000000 0 0 0 0 0 0 0 0", 64));
+        // Same bits in the 32-bit word layout (BTN_JOYSTICK.. = word 17, bits 0..15).
+        assert!(crate::gamepad::sysfs_key_cap_has_gamepad_buttons(
+            "ffff 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+            32
+        ));
+    }
+
     fn linux_spacemouse_sysfs_filter_detects_vid_pid_and_name() {
         use super::{is_cad_spacemouse_vid_pid, looks_like_cad_spacemouse_name, parse_sysfs_hex_u16};
         assert_eq!(parse_sysfs_hex_u16("256f\n"), Some(0x256F));
