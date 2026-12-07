@@ -2317,28 +2317,38 @@ async function bootstrap(): Promise<void> {
         case 'wayland-input-hint':
           if (adminStatus.linuxWaylandInputHint) {
             const cmd = 'sudo usermod -aG input "$USER"';
-            const copyPromise = navigator.clipboard?.writeText
-              ? navigator.clipboard.writeText(cmd)
-              : Promise.resolve().then(() => {
-                  const ta = document.createElement('textarea');
-                  ta.value = cmd;
-                  ta.style.position = 'fixed';
-                  ta.style.opacity = '0';
-                  document.body.appendChild(ta);
-                  ta.select();
-                  document.execCommand('copy');
-                  document.body.removeChild(ta);
-                });
-            void copyPromise.then(() => {
-              if (macInputDiagLabelEl) {
-                macInputDiagLabelEl.textContent = `✓ ${t('menu.copied_hint')} (${cmd})`;
-                window.setTimeout(() => {
-                  if (macInputDiagLabelEl && adminStatus.linuxWaylandInputHint) {
-                    macInputDiagLabelEl.textContent = t('menu.wayland_input_hint');
-                  }
-                }, 2600);
+            const label = macInputDiagLabelEl;
+            const restoreLabel = () => {
+              if (label && adminStatus.linuxWaylandInputHint) {
+                label.textContent = t('menu.wayland_input_hint');
               }
-            }).catch(() => {});
+            };
+            // Preferred: one-click polkit authorization (adds `input` group + live ACL, takes
+            // effect within seconds). Fall back to copying the manual command.
+            invoke('linux_grant_input_access')
+              .then(() => {
+                if (label) label.textContent = t('toast.wayland_grant_ok');
+              })
+              .catch(() => {
+                const copyPromise = navigator.clipboard?.writeText
+                  ? navigator.clipboard.writeText(cmd)
+                  : Promise.resolve().then(() => {
+                      const ta = document.createElement('textarea');
+                      ta.value = cmd;
+                      ta.style.position = 'fixed';
+                      ta.style.opacity = '0';
+                      document.body.appendChild(ta);
+                      ta.select();
+                      document.execCommand('copy');
+                      document.body.removeChild(ta);
+                    });
+                void copyPromise
+                  .then(() => {
+                    if (label) label.textContent = `${t('toast.wayland_grant_denied')} (${cmd})`;
+                  })
+                  .catch(() => {});
+              })
+              .finally(() => window.setTimeout(restoreLabel, 5000));
           }
           break;
         case 'desktop-shortcut':

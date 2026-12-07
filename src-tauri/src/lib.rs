@@ -5508,6 +5508,25 @@ async fn restart_as_admin(app: AppHandle) {
     .await;
 }
 
+/// One-click Wayland input authorization: adds the user to the `input` group and grants an ACL
+/// on the live `/dev/input/event*` nodes via a polkit (`pkexec`) dialog, so the hook loop
+/// hot-switches to system-wide `evdev` capture within seconds (#178).
+#[tauri::command]
+async fn linux_grant_input_access() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(target_os = "linux")]
+        {
+            input_hook::linux_hook::grant_input_access()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Err("unsupported platform".to_string())
+        }
+    })
+    .await
+    .map_err(|e| format!("input grant task failed: {e}"))?
+}
+
 /// Detects OS off-screen sentinel coordinates such as Windows minimized (`-32000, -32000`)
 /// or Win7 ULW parked (`-16000, -16000`) so they are never persisted or restored at startup (#214).
 pub(crate) fn is_sentinel_offscreen_pos(x: i32, y: i32) -> bool {
@@ -11057,6 +11076,7 @@ pub fn run() {
             get_admin_status,
             diagnose_macos_input,
             restart_as_admin,
+            linux_grant_input_access,
             get_mcp_config,
             get_agent_hooks_config,
             get_obs_url,

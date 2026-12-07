@@ -2973,6 +2973,10 @@ pub fn dispatch_ipc_command(app: &AppHandle, label: &str, cmd: &str, args: Value
             trim_kylin_memory(force);
             json_ok(Value::Null)
         }
+        "linux_grant_input_access" => match input_hook::linux_hook::grant_input_access() {
+            Ok(()) => json_ok(Value::Bool(true)),
+            Err(e) => IpcReply::Error(e),
+        },
         "win7_present_frame" | "win7_sync_overlay" | "restart_as_admin"
         | "diagnose_macos_input" => json_ok(Value::Null),
         "get_game_active" => json_ok(json!(game_detect::is_game_active())),

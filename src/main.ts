@@ -3863,6 +3863,35 @@ function saveWaylandHintDismissed(): void {
   }
 }
 
+/// One-click Wayland input authorization (#178): asks polkit (pkexec) to add the user to the
+/// `input` group and grant an ACL on the live `/dev/input/event*` nodes. The native hook loop
+/// re-probes evdev every 5s and hot-switches without restarting. Falls back to copying the
+/// manual command when the user cancels the dialog or the helper is unavailable.
+async function grantWaylandInputAccess(): Promise<void> {
+  if (btnToastAdminEl) btnToastAdminEl.disabled = true;
+  let granted = false;
+  try {
+    await invoke('linux_grant_input_access');
+    granted = true;
+  } catch {
+    granted = false;
+  }
+  if (btnToastAdminEl) btnToastAdminEl.disabled = false;
+  if (granted) {
+    showUpdateToast(t('toast.wayland_grant_ok'), { autoHideMs: 6000, kind: 'transient' });
+    return;
+  }
+  try {
+    await copyTextToClipboard(WAYLAND_INPUT_FIX_CMD);
+  } catch {
+    // clipboard unavailable: the toast still spells out what to do
+  }
+  showUpdateToast(`${t('toast.wayland_grant_denied')}: ${WAYLAND_INPUT_FIX_CMD}`, {
+    autoHideMs: 6500,
+    kind: 'transient',
+  });
+}
+
 async function copyTextToClipboard(text: string): Promise<void> {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     await navigator.clipboard.writeText(text);
@@ -4373,11 +4402,7 @@ async function bootstrap(): Promise<void> {
   btnToastAdminEl?.addEventListener('click', (e) => {
     e.stopPropagation();
     if (currentToastKind === 'wayland') {
-      void copyTextToClipboard(WAYLAND_INPUT_FIX_CMD).catch(() => {});
-      showUpdateToast(`✓ ${t('menu.copied_hint')}: ${WAYLAND_INPUT_FIX_CMD}`, {
-        autoHideMs: 4200,
-        kind: 'transient',
-      });
+      void grantWaylandInputAccess();
       return;
     }
     hideUpdateToast(false);
@@ -4398,7 +4423,7 @@ async function bootstrap(): Promise<void> {
           if (st?.linuxWaylandInputHint && !updateBusy && currentToastKind === null) {
             showUpdateToast(`🐧 ${t('toast.wayland_input_hint')}`, {
               showAdmin: true,
-              adminLabel: t('toast.wayland_copy_cmd'),
+              adminLabel: t('toast.wayland_grant'),
               autoHideMs: 16000,
               kind: 'wayland',
             });
