@@ -273,7 +273,8 @@ irm https://kurocat.org/install.ps1 | iex
 
 - Built on Ubuntu 22.04 baseline; requires **`glibc >= 2.34`** (Ubuntu 22.04+, Debian 12+, KylinOS V11+).
 - `.deb` requires `libwebkit2gtk-4.1-0` and `libayatana-appindicator3-1`; `.AppImage` runs without root.
-- Dynamically loads X11 `XRecord` (rootless global hooks); on **Wayland** sessions (such as Ubuntu 24.04/26.04 GNOME), run `sudo usermod -aG input "$USER"` once and log out/in so KuroCat automatically switches to read-only `evdev` for system-wide keyboard, mouse & touchpad tracking (automatically muted while screen-locked).
+- Dynamically loads X11 `XRecord` (rootless global hooks); on **Wayland** sessions (such as Ubuntu 24.04/26.04 GNOME), either click **“Wayland Global Input Setup”** in the toast / tray menu and approve the system password dialog — it takes effect **immediately, no re-login** (KuroCat uses `pkexec` to add the user to the `input` group and grants an ACL on the live input nodes, then hot-switches to read-only `evdev` within ~5s) — or run `sudo usermod -aG input "$USER"` once and log out/in. Either way KuroCat tracks the system-wide keyboard, mouse & touchpad (automatically muted while screen-locked).
+- **Linux gamepad detection only opens real gamepads**: virtual mice such as `keyd` or `mouce` are also exposed by the kernel as `/dev/input/jsN`; older builds read them as gamepads, so ordinary mouse movement looked like stick input and the pet kept holding a gamepad instead of showing the keyboard. Nodes are now opened only when they declare `BTN_GAMEPAD` / `BTN_JOYSTICK`.
 
 </details>
 
